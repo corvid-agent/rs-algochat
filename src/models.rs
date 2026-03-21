@@ -634,4 +634,70 @@ mod tests {
         assert_ne!(id1, id2);
         assert_eq!(id1.len(), 36); // Standard UUID format
     }
+
+    #[test]
+    fn test_conversation_last_received_and_sent() {
+        let mut conv = Conversation::new("peer");
+        assert!(conv.last_received().is_none());
+        assert!(conv.last_sent().is_none());
+
+        let t1 = UNIX_EPOCH + Duration::from_secs(1000);
+        let t2 = UNIX_EPOCH + Duration::from_secs(2000);
+        let t3 = UNIX_EPOCH + Duration::from_secs(3000);
+
+        conv.append(Message::new("tx1", "me", "peer", "sent1", t1, 10, MessageDirection::Sent, None));
+        conv.append(Message::new("tx2", "peer", "me", "recv1", t2, 20, MessageDirection::Received, None));
+        conv.append(Message::new("tx3", "me", "peer", "sent2", t3, 30, MessageDirection::Sent, None));
+
+        assert_eq!(conv.last_received().unwrap().id, "tx2");
+        assert_eq!(conv.last_sent().unwrap().id, "tx3");
+        assert_eq!(conv.last_message().unwrap().id, "tx3");
+        assert_eq!(conv.received_messages().count(), 1);
+        assert_eq!(conv.sent_messages().count(), 2);
+    }
+
+    #[test]
+    fn test_conversation_merge_deduplication() {
+        let mut conv = Conversation::new("peer");
+        let t1 = UNIX_EPOCH + Duration::from_secs(1000);
+        let t2 = UNIX_EPOCH + Duration::from_secs(2000);
+
+        conv.append(Message::new("tx1", "me", "peer", "a", t1, 10, MessageDirection::Sent, None));
+
+        let new_msgs = vec![
+            Message::new("tx1", "me", "peer", "a", t1, 10, MessageDirection::Sent, None), // dup
+            Message::new("tx2", "peer", "me", "b", t2, 20, MessageDirection::Received, None),
+        ];
+        conv.merge(new_msgs);
+        assert_eq!(conv.message_count(), 2);
+    }
+
+    #[test]
+    fn test_message_unix_timestamp() {
+        let ts = UNIX_EPOCH + Duration::from_secs(1700000000);
+        let msg = Message::new("tx1", "s", "r", "hi", ts, 1, MessageDirection::Sent, None);
+        assert_eq!(msg.unix_timestamp(), 1700000000);
+        assert!(!msg.is_reply());
+    }
+
+    #[test]
+    fn test_message_with_reply_context() {
+        let ctx = ReplyContext::new("orig_tx", "original msg");
+        let msg = Message::new(
+            "tx1", "s", "r", "reply", UNIX_EPOCH, 1, MessageDirection::Sent, Some(ctx),
+        );
+        assert!(msg.is_reply());
+        assert_eq!(msg.reply_context.as_ref().unwrap().message_id, "orig_tx");
+    }
+
+    #[test]
+    fn test_pending_message_max_retries() {
+        let mut msg = PendingMessage::new("r", "hi", None);
+        msg.mark_failed("err1");
+        msg.mark_failed("err2");
+        msg.mark_failed("err3");
+        assert_eq!(msg.retry_count, 3);
+        assert!(!msg.can_retry(3)); // at max, cannot retry
+        assert!(msg.can_retry(4));  // below max, can retry
+    }
 }

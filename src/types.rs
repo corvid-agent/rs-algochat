@@ -157,3 +157,62 @@ pub const SIGNATURE_SIZE: usize = 64;
 
 /// Minimum payment amount in microAlgos (0.001 ALGO).
 pub const MINIMUM_PAYMENT: u64 = 1000;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_decrypted_content_new() {
+        let content = DecryptedContent::new("Hello");
+        assert_eq!(content.text, "Hello");
+        assert!(content.reply_to_id.is_none());
+        assert!(content.reply_to_preview.is_none());
+    }
+
+    #[test]
+    fn test_decrypted_content_equality() {
+        let a = DecryptedContent {
+            text: "Hello".into(),
+            reply_to_id: Some("txid123".into()),
+            reply_to_preview: Some("preview".into()),
+        };
+        let b = a.clone();
+        assert_eq!(a, b);
+
+        let c = DecryptedContent::new("Hello");
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn test_error_display_messages() {
+        let err = AlgoChatError::InvalidSeedLength(16);
+        assert!(err.to_string().contains("16"));
+
+        let err = AlgoChatError::MessageTooLarge(1000);
+        assert!(err.to_string().contains("1000"));
+        assert!(err.to_string().contains(&MAX_PAYLOAD_SIZE.to_string()));
+
+        let err = AlgoChatError::UnknownVersion(0x02);
+        assert!(err.to_string().contains("2"));
+
+        let err = AlgoChatError::UnknownProtocolId(0x03);
+        assert!(err.to_string().contains("3"));
+
+        let err = AlgoChatError::InsufficientBalance {
+            required: 5000,
+            available: 1000,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("5000"));
+        assert!(msg.contains("1000"));
+    }
+
+    #[test]
+    fn test_protocol_constants_consistency() {
+        // Header = version(1) + protocolId(1) + senderPubKey(32) + ephemeralPubKey(32)
+        //        + nonce(12) + encryptedSenderKey(48) = 126
+        assert_eq!(HEADER_SIZE, 2 + PUBLIC_KEY_SIZE * 2 + NONCE_SIZE + ENCRYPTED_SENDER_KEY_SIZE);
+        assert_eq!(ENCRYPTED_SENDER_KEY_SIZE, PUBLIC_KEY_SIZE + TAG_SIZE);
+    }
+}
